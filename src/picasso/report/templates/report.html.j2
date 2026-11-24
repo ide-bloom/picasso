@@ -1,0 +1,213 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Picasso report</title>
+<style>
+:root {
+  --page: #f9f9f7; --surface: #fcfcfb; --ink: #0b0b0b; --ink-2: #52514e; --line: #e4e3df;
+  --good: #0ca30c; --critical: #d03b3b; --warning: #b57a00; --accent: #2a78d6;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --page: #0d0d0d; --surface: #1a1a19; --ink: #f0efec; --ink-2: #c3c2b7; --line: #383835;
+    --good: #0ca30c; --critical: #e66767; --warning: #fab219; --accent: #3987e5;
+  }
+}
+:root[data-theme="dark"] {
+  --page: #0d0d0d; --surface: #1a1a19; --ink: #f0efec; --ink-2: #c3c2b7; --line: #383835;
+  --good: #0ca30c; --critical: #e66767; --warning: #fab219; --accent: #3987e5;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--page); color: var(--ink);
+  font: 14px/1.5 "Segoe UI", system-ui, -apple-system, sans-serif; }
+main { max-width: 1120px; margin: 0 auto; padding: 24px 16px 64px; }
+h1 { font-size: 26px; margin: 0 0 4px; }
+h2 { font-size: 18px; margin: 36px 0 12px; border-bottom: 1px solid var(--line); padding-bottom: 6px; }
+h3 { font-size: 15px; margin: 20px 0 8px; }
+.muted { color: var(--ink-2); }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 16px; margin: 12px 0; overflow-x: auto; }
+/* Charts are drawn on the light chart surface; keep them on it in dark mode too. */
+.chart { background: #fcfcfb; border-radius: 6px; padding: 8px; display: inline-block; max-width: 100%; }
+.chart svg { max-width: 100%; height: auto; }
+table { border-collapse: collapse; width: 100%; font-size: 13px; }
+th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { color: var(--ink-2); font-weight: 600; }
+td.num { font-variant-numeric: tabular-nums; }
+code { font-family: "Cascadia Code", Consolas, monospace; font-size: 12px; }
+.pill { display: inline-block; padding: 1px 8px; border-radius: 10px; font-size: 12px; border: 1px solid currentColor; }
+.ok { color: var(--good); } .bad { color: var(--critical); } .warn { color: var(--warning); }
+.tiles { display: flex; flex-wrap: wrap; gap: 12px; }
+.tile { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 12px 16px; min-width: 160px; flex: 1; }
+.tile .v { font-size: 24px; font-weight: 600; }
+.gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px; }
+.flip { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 10px; font-size: 12px; }
+.flip img { image-rendering: pixelated; width: 96px; height: auto; border-radius: 4px; }
+.flip .imgs { display: flex; gap: 6px; align-items: flex-end; }
+details summary { cursor: pointer; color: var(--ink-2); }
+</style>
+</head>
+<body>
+<main>
+<h1>Picasso report</h1>
+<p class="muted">Model <code>{{ manifest.model_name }}</code> · sha256 <code>{{ manifest.model_sha256[:16] }}</code> ·
+task <b>{{ manifest.task.task }}</b> · {{ audit.n_samples }} samples ({{ manifest.data_kind }}) ·
+reference <code>{{ audit.reference }}</code> · seed {{ manifest.seed }} · Picasso {{ version }} · {{ audit.created }}</p>
+
+{% set nonref = ok | rejectattr("config_id", "equalto", audit.reference) | list %}
+<div class="tiles">
+  <div class="tile"><div class="muted">Configs run</div><div class="v">{{ ok | length }} / {{ audit.configs | length }}</div></div>
+  {% if nonref %}
+  {% set worst = nonref | sort(attribute="vs_reference.flip_rate.rate", reverse=True) | first %}
+  <div class="tile"><div class="muted">Highest flip rate</div><div class="v">{{ worst.vs_reference.flip_rate.rate | pct }}</div><div class="muted"><code>{{ worst.config_id }}</code></div></div>
+  {% endif %}
+  {% if flips %}<div class="tile"><div class="muted">Flips found</div><div class="v">{{ flips.natural | length }} + {{ flips.perturbation | length }}</div><div class="muted">natural + perturbation</div></div>{% endif %}
+  {% if repair %}<div class="tile"><div class="muted">Repair</div><div class="v">{{ repair.best or "none accepted" }}</div><div class="muted">for <code>{{ repair.target }}</code></div></div>{% endif %}
+</div>
+
+<h2>Agreement</h2>
+<div class="card">
+<table>
+<tr><th>Config</th><th>Status</th><th>Flip rate vs reference</th><th>95% Wilson CI</th><th>Flips</th><th>Repeat-run flips</th><th>Repeat max |Δ|</th><th>Latency / sample</th></tr>
+{% for c in audit.configs %}
+<tr>
+  <td><code>{{ c.config_id }}</code>{% if c.config_id == audit.reference %} <span class="muted">(reference)</span>{% endif %}</td>
+  <td>{% if c.status == "ok" %}<span class="pill ok">ok</span>{% elif c.status == "skipped" %}<span class="pill warn">skipped</span>{% else %}<span class="pill bad">failed</span>{% endif %}
+      {% if c.error %}<div class="muted">{{ c.error }}</div>{% endif %}</td>
+  {% if c.vs_reference %}
+  <td class="num">{{ c.vs_reference.flip_rate.rate | pct }}</td>
+  <td class="num">{{ c.vs_reference.flip_rate.low | pct }} – {{ c.vs_reference.flip_rate.high | pct }}</td>
+  <td class="num">{{ c.vs_reference.flip_rate.k }}/{{ c.vs_reference.flip_rate.n }}</td>
+  {% else %}<td>–</td><td>–</td><td>–</td>{% endif %}
+  <td class="num">{% if c.nondeterminism %}{{ c.nondeterminism.flip_rate.k }}/{{ c.nondeterminism.flip_rate.n }}{% else %}–{% endif %}</td>
+  <td class="num">{{ c.nondeterminism_max_abs | num }}</td>
+  <td class="num">{% if c.latency_ms is not none %}{{ "%.3f" | format(c.latency_ms) }} ms{% else %}–{% endif %}</td>
+</tr>
+{% endfor %}
+</table>
+</div>
+{% if heatmap %}
+<h3>Pairwise agreement heatmap</h3>
+<div class="card"><div class="chart">{{ heatmap }}</div>
+<details><summary>Table view</summary>
+<table><tr><th></th>{% for b in audit.agreement %}<th><code>{{ b }}</code></th>{% endfor %}</tr>
+{% for a, row in audit.agreement.items() %}<tr><th><code>{{ a }}</code></th>{% for b in audit.agreement %}<td class="num">{{ row[b] | pct }}</td>{% endfor %}</tr>{% endfor %}
+</table></details></div>
+{% endif %}
+
+<h3>Task metrics vs reference</h3>
+<div class="card"><table>
+<tr><th>Config</th><th>Metrics</th><th>Rates</th></tr>
+{% for c in nonref %}
+<tr><td><code>{{ c.config_id }}</code></td>
+<td>{% for k, v in c.vs_reference.metrics.items() %}<div><code>{{ k }}</code> {{ v | num }}</div>{% endfor %}</td>
+<td>{% for k, v in c.vs_reference.rates.items() %}<div><code>{{ k }}</code> {{ v.rate | pct }} ({{ v.low | pct }} – {{ v.high | pct }})</div>{% endfor %}</td></tr>
+{% endfor %}
+</table></div>
+
+{% if group_charts %}
+<h2>Per-class flip rates</h2>
+{% for g in group_charts %}
+<div class="card"><div class="chart">{{ g.svg }}</div>
+<details><summary>Table view</summary><table><tr><th>Group</th><th>Flip rate</th><th>95% CI</th><th>Flips</th></tr>
+{% for name, r in g.rows.items() %}<tr><td>{{ name }}</td><td class="num">{{ r.rate | pct }}</td><td class="num">{{ r.low | pct }} – {{ r.high | pct }}</td><td class="num">{{ r.k }}/{{ r.n }}</td></tr>{% endfor %}
+</table></details></div>
+{% endfor %}
+{% endif %}
+
+{% if flips %}
+<h2>Flips</h2>
+{% if flips.perturbation %}
+<h3>Perturbation flips</h3>
+<p class="muted">Realistic transforms that make the engines disagree. Each is reproducible from the parameters and noise seed shown.</p>
+<div class="gallery">
+{% for f in flips.perturbation %}
+<div class="flip">
+  {% if f.thumbnail_png %}<div class="imgs">
+    {% if f.original_png %}<figure style="margin:0"><img alt="original {{ f.id }}" src="data:image/png;base64,{{ f.original_png }}"><figcaption class="muted">original</figcaption></figure>{% endif %}
+    <figure style="margin:0"><img alt="perturbed {{ f.id }}" src="data:image/png;base64,{{ f.thumbnail_png }}"><figcaption class="muted">perturbed</figcaption></figure>
+  </div>{% endif %}
+  <div><b>{{ f.id }}</b></div>
+  <div><code>{{ f.reference }}</code> → {{ f.ref_decision }} · <code>{{ f.config_id }}</code> → {{ f.cand_decision }}</div>
+  <div class="muted">{{ f.evaluations }} evaluations · noise seed {{ f.noise_seed }}</div>
+  <details><summary>Transform parameters</summary>
+  {% for t in f.transform_order %}<div><code>{{ t }}</code>: {% for k, v in f.params[t].items() %}{{ k }}={{ v if v is string else ("%.4g" | format(v)) }} {% endfor %}</div>{% endfor %}
+  </details>
+</div>
+{% endfor %}
+</div>
+{% endif %}
+<h3>Natural flips ({{ flips.natural | length }})</h3>
+<div class="card"><table>
+<tr><th>Sample</th><th>Config</th><th>Reference</th><th>Candidate</th><th>Margin</th><th>Split</th></tr>
+{% for f in flips.natural[:50] %}
+<tr><td>{{ f.id }}</td><td><code>{{ f.config_id }}</code></td><td>{{ f.ref_decision }}</td><td>{{ f.cand_decision }}</td><td class="num">{{ f.margin | num }}</td><td>{{ f.split }}</td></tr>
+{% endfor %}
+</table>{% if flips.natural | length > 50 %}<p class="muted">Showing the 50 smallest-margin flips; all are in report.json.</p>{% endif %}</div>
+{% if flips.nondeterministic %}
+<h3>Repeat-run nondeterminism</h3>
+<div class="card">{% for cid, keys in flips.nondeterministic.items() %}<div><code>{{ cid }}</code>: {{ keys | length }} samples changed decision between two runs on the same engine</div>{% endfor %}</div>
+{% endif %}
+{% endif %}
+
+{% if bisects %}
+<h2>Bisection</h2>
+{% for item in bisects %}{% set b = item.result %}
+<h3><code>{{ b.reference_config }}</code> vs <code>{{ b.target_config }}</code> on {{ b.sample_id }}</h3>
+<p>First operator above threshold {{ b.threshold }}: <b>{{ b.first_above_threshold or "none" }}</b>.
+Top local contributors: {% for n in b.top_contributors %}<code>{{ n }}</code>{% if not loop.last %}, {% endif %}{% endfor %}.
+Observability of fused regions: {{ b.observability }}.</p>
+<div class="card"><div class="chart">{{ item.svg }}</div>
+<details><summary>Per-operator table</summary>
+<table><tr><th>#</th><th>Node</th><th>Op</th><th>Accumulated</th><th>Local</th><th>Cosine</th><th>Fused region</th><th>Quantization</th><th>Note</th></tr>
+{% for n in b.nodes %}
+<tr><td>{{ n.index }}</td><td><code>{{ n.node }}</code></td><td>{{ n.op_type }}</td><td class="num">{{ n.accumulated | num }}</td><td class="num">{{ n.local | num }}</td><td class="num">{{ n.cosine | num }}</td>
+<td>{% if n.fused_region is not none %}#{{ n.fused_region }}{% else %}–{% endif %}</td>
+<td>{% if n.quant %}{% for k, v in n.quant.items() %}<div><code>{{ k }}</code> {{ v }}</div>{% endfor %}{% else %}–{% endif %}</td>
+<td class="muted">{{ n.note or "" }}</td></tr>
+{% endfor %}</table></details>
+{% if b.fused_regions %}<details><summary>Fused regions ({{ b.fused_regions | length }})</summary>
+{% for r in b.fused_regions %}<div>#{{ r.id }}: {{ r.nodes | join(", ") }}{% if r.boundary_tensor %} → observable at <code>{{ r.boundary_tensor }}</code>{% endif %}</div>{% endfor %}
+</details>{% endif %}
+{% for w in b.warnings %}<p class="warn">{{ w }}</p>{% endfor %}
+</div>
+{% endfor %}
+{% endif %}
+
+{% if repair %}
+<h2>Repair</h2>
+<p>Target <code>{{ repair.target }}</code>, verified on {{ repair.holdout_samples }} held-out samples (α = {{ repair.alpha }}, latency budget ×{{ repair.latency_budget }}).
+{% if repair.best %}Best accepted fix: <b>{{ repair.best }}</b> → <code>{{ repair.best_model_path }}</code>{% else %}No candidate was accepted.{% endif %}</p>
+<div class="card"><table>
+<tr><th>Candidate</th><th>Flips before → after</th><th>p-value</th><th>Latency</th><th>Other configs</th><th>Decision</th></tr>
+{% for r in repair.candidates %}
+<tr><td><b>{{ r.candidate.id }}</b><div class="muted">{{ r.candidate.description }}</div></td>
+<td class="num">{% if r.after %}{{ r.before.k }}/{{ r.before.n }} → {{ r.after.k }}/{{ r.after.n }}{% else %}–{% endif %}</td>
+<td class="num">{{ r.p_value | num }}</td>
+<td class="num">{% if r.latency_ratio is not none %}{{ "%.3f" | format(r.latency_before_ms) }} → {{ "%.3f" | format(r.latency_after_ms) }} ms (×{{ "%.2f" | format(r.latency_ratio) }}){% else %}–{% endif %}</td>
+<td>{% for o in r.other_configs %}<div><code>{{ o.config_id }}</code> {{ o.before.rate | pct }} → {{ o.after.rate | pct }}{% if o.broken %} <span class="bad">worse</span>{% endif %}</div>{% else %}–{% endfor %}</td>
+<td>{% if r.status == "failed" %}<span class="pill bad">failed</span> <span class="muted">{{ r.error }}</span>{% elif r.accepted %}<span class="pill ok">accepted</span>{% else %}<span class="pill warn">rejected</span>{% endif %}
+<div class="muted">{{ r.reasons | join("; ") }}</div></td></tr>
+{% endfor %}
+</table></div>
+{% endif %}
+
+<h2>Environment</h2>
+{% set env = manifest.environment %}
+<div class="card"><table>
+<tr><th>OS</th><td>{{ env.os }} {{ env.os_display_version or "" }} build {{ env.os_build or env.os_version }} ({{ env.machine }})</td></tr>
+<tr><th>Python</th><td>{{ env.python_version }}</td></tr>
+{% for d in env.devices %}<tr><th>{{ d.kind | upper }}</th><td>{{ d.name }}{% if d.vendor %} · {{ d.vendor }}{% endif %}{% if d.driver_version %} · driver {{ d.driver_version }}{% endif %}</td></tr>{% endfor %}
+{% for name, info in env.engines.items() %}<tr><th>Engine <code>{{ name }}</code></th><td>{% for k, v in info.items() %}<div><span class="muted">{{ k }}</span> {{ v }}</div>{% endfor %}</td></tr>{% endfor %}
+</table></div>
+<h3>Per-config provenance</h3>
+<div class="card"><table>
+<tr><th>Config</th><th>Provider</th><th>Device</th><th>Driver</th><th>Runtime</th><th>Session options</th></tr>
+{% for c in ok %}{% set p = c.provenance %}
+<tr><td><code>{{ c.config_id }}</code></td><td>{{ p.provider }}<div class="muted">{{ p.effective_providers | join(", ") }}</div></td><td>{{ p.device }}</td><td>{{ p.driver_version or "–" }}</td><td>{{ p.runtime }} {{ p.runtime_version }}</td>
+<td><code>{{ p.session_options.model_dump(exclude_none=True) | tojson }}</code></td></tr>
+{% endfor %}</table></div>
+</main>
+</body>
+</html>

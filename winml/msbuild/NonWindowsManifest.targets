@@ -1,0 +1,17 @@
+<Project>
+  <Target Name="CreateWinRTRegistration"
+          BeforeTargets="AssignTargetPaths;CoreCompile"
+          DependsOnTargets="GetNewAppManifestValues;AddMicrosoftWindowsAppSDKPayloadFilesFromComponents"
+          Condition="'$(MSBuildProjectExtension)' != '.wapproj'">
+    <MakeDir Directories="$(SelfContainedIntermediateOutputPath)Manifests/" />
+    <PropertyGroup>
+      <WindowsAppSDKAppManifest>$(SelfContainedIntermediateOutputPath)Manifests/WindowsAppSDK.manifest</WindowsAppSDKAppManifest>
+    </PropertyGroup>
+    <GenerateAppManifestFromAppxFragments
+        RedirectDlls="false"
+        FrameworkDlls="@(MicrosoftWindowsAppSDKDllFiles)"
+        AppxFragments="@(MicrosoftWindowsAppSDKAppxFragmentFiles)"
+        OutAppManifest="$(WindowsAppSDKAppManifest)" />
+    <Copy SourceFiles="$(WindowsAppSDKAppManifest)" DestinationFiles="$(ApplicationManifest)" />
+  </Target>
+</Project>

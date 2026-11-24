@@ -1,0 +1,35 @@
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+dist/
+build/
+*.egg-info/
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Picasso
+.engines/
+picasso-runs/
+artifacts/
+
+# .NET
+bin/
+obj/
+*.user
+TestResults/
+
+# Editors / OS
+.vs/
+.vscode/
+.idea/
+Thumbs.db
+.DS_Store
+
+# Local build prompt (not part of the project)
+picasso-prompt.md
+
+picasso-prompt.md

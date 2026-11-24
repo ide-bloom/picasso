@@ -1,0 +1,126 @@
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "picasso-ai"
+dynamic = ["version"]
+description = "Find where the same ONNX model decides differently on CPU, GPU and NPU, trace it to the responsible layers, and verify fixes."
+readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE", "THIRD_PARTY_NOTICES.md"]
+requires-python = ">=3.12"
+authors = [{ name = "Picasso contributors" }]
+keywords = ["onnx", "onnxruntime", "npu", "directml", "windows-ml", "quantization", "testing"]
+classifiers = [
+  "Development Status :: 4 - Beta",
+  "Intended Audience :: Developers",
+  "Operating System :: Microsoft :: Windows",
+  "Operating System :: OS Independent",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Topic :: Scientific/Engineering :: Artificial Intelligence",
+  "Topic :: Software Development :: Testing",
+  "Typing :: Typed",
+]
+dependencies = [
+  "typer>=0.29",
+  "pydantic>=2.14",
+  "numpy>=2.3",
+  "onnx>=1.23",
+  # Used in the core only for INT8 quantization and FP16 conversion tooling.
+  # Inference always runs inside an engine worker.
+  "onnxruntime>=1.32",
+  "pillow>=12",
+  "soundfile>=0.13",
+  "polars>=1.30",
+  "scipy>=1.16",
+  "jinja2>=3.1",
+  "matplotlib>=3.10",
+  "rich>=14",
+]
+
+[project.urls]
+Homepage = "https://github.com/ide-bloom/picasso"
+Documentation = "https://github.com/ide-bloom/picasso/tree/main/docs"
+Issues = "https://github.com/ide-bloom/picasso/issues"
+Changelog = "https://github.com/ide-bloom/picasso/blob/main/CHANGELOG.md"
+
+[project.scripts]
+picasso = "picasso.cli:main"
+
+[dependency-groups]
+dev = [
+  "pytest>=9",
+  "pytest-timeout>=2.4",
+  "ruff>=0.14",
+  "mypy>=1.18",
+  "pip-audit>=2.9",
+]
+
+[tool.hatch.version]
+path = "src/picasso/__init__.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/picasso"]
+
+[tool.hatch.build.targets.sdist]
+include = [
+  "src/picasso",
+  "tests",
+  "docs",
+  "README.md",
+  "CHANGELOG.md",
+  "LICENSE",
+  "THIRD_PARTY_NOTICES.md",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF", "N", "PTH", "BLE", "S", "T20", "PL"]
+ignore = [
+  "PLR0911", "PLR0912", "PLR0913", "PLR0915", "PLR2004", "PLC0415",
+  "S101",   # assert is fine in tests and invariants
+  "S603", "S607",  # subprocess with argument lists is how workers are launched
+  "S311",   # numpy RNG for sampling, not cryptography
+  "RUF001", # en dashes in report text are intentional
+  "PLR0917", # CLI helpers mirror many command options
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S", "PLR", "T20"]
+"scripts/**" = ["T20"]
+
+[tool.ruff.format]
+quote-style = "double"
+
+[tool.mypy]
+strict = true
+python_version = "3.12"
+files = ["src", "tests", "scripts"]
+mypy_path = ["tests", "scripts"]
+warn_unreachable = true
+
+[[tool.mypy.overrides]]
+module = [
+  "onnxruntime", "onnxruntime.*",
+  "soundfile",
+  "scipy", "scipy.*",
+  "matplotlib", "matplotlib.*",
+]
+ignore_missing_imports = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+timeout = 600
+markers = [
+  "windows: requires Windows",
+  "network: needs network access to create isolated engine environments",
+  "slow: slower end-to-end tests",
+]
+filterwarnings = ["ignore::DeprecationWarning:onnxruntime.*"]

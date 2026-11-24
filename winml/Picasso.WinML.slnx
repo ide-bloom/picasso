@@ -1,0 +1,8 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Picasso.WinML/Picasso.WinML.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Picasso.WinML.Tests/Picasso.WinML.Tests.csproj" />
+  </Folder>
+</Solution>

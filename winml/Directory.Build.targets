@@ -1,0 +1,9 @@
+<Project>
+  <!--
+    On Linux and macOS the worker is only compiled, never run. The Windows App SDK's
+    self-contained CreateWinRTRegistration target merges manifests with mt.exe, a Windows
+    binary. Off Windows, replace it with the same steps minus mt.exe: there is no user
+    manifest to merge, so the generated Windows App SDK manifest is used as-is.
+  -->
+  <Import Project="msbuild/NonWindowsManifest.targets" Condition="!$([MSBuild]::IsOSPlatform('Windows'))" />
+</Project>

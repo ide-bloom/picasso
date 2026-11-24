@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+    <UseMicrosoftTestingPlatformRunner>true</UseMicrosoftTestingPlatformRunner>
+    <WindowsPackageType>None</WindowsPackageType>
+    <SelfContained>true</SelfContained>
+    <!-- Test names follow xUnit conventions; CS0436: both projects compile the Windows App SDK
+         auto-initializer, and InternalsVisibleTo makes the worker's copy visible here. -->
+    <NoWarn>$(NoWarn);CA1707;CA1515;CS0436</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="xunit.v3" Version="4.0.3" />
+    <PackageReference Include="Microsoft.Testing.Extensions.TrxReport" Version="2.5.3" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Picasso.WinML\Picasso.WinML.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="models\*.onnx;models\*.npy" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

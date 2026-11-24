@@ -1,0 +1,29 @@
+name: Bug report
+description: Something in Picasso does not work as documented.
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: The command you ran, what you expected and what you got.
+    validations:
+      required: true
+  - type: textarea
+    id: doctor
+    attributes:
+      label: picasso doctor output
+      render: text
+    validations:
+      required: true
+  - type: input
+    id: engines
+    attributes:
+      label: Engines and precisions involved
+      placeholder: cpu-fp32, qnn-int8
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: Relevant worker logs from <run>/scratch/worker-*/ and the traceback.
+      render: text

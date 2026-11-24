@@ -1,0 +1,161 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PYTHONIOENCODING: utf-8
+
+jobs:
+  python:
+    name: Python (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, windows-11-arm, ubuntu-latest]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          python-version: "3.12"
+      - name: Install
+        run: uv sync --locked
+      - name: Ruff
+        run: uv run ruff check src tests scripts
+      - name: Ruff format
+        run: uv run ruff format --check src tests scripts
+      - name: Mypy (strict)
+        run: uv run mypy
+      - name: Set up .NET for the Windows ML worker
+        if: runner.os == 'Windows'
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: winml/global.json
+      - name: Build the Windows ML worker
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          uv run picasso engines --install winml --engines-dir "$RUNNER_TEMP/engines"
+          echo "PICASSO_WINML_WORKER=$RUNNER_TEMP/engines/winml/picasso-winml.exe" >> "$GITHUB_ENV"
+      - name: Pytest
+        env:
+          PICASSO_TEST_NETWORK: "1"
+        run: uv run pytest -rs --junitxml=pytest.xml
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pytest-${{ matrix.os }}
+          path: pytest.xml
+      - name: pip-audit
+        run: uv run pip-audit --skip-editable
+
+  dotnet:
+    name: Windows ML worker (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, windows-11-arm, ubuntu-latest]
+    defaults:
+      run:
+        working-directory: winml
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: winml/global.json
+      - name: Build
+        run: dotnet build Picasso.WinML.slnx -c Release
+      - name: Test
+        if: runner.os == 'Windows'
+        run: dotnet test --solution Picasso.WinML.slnx -c Release --no-build --report-trx --results-directory ${{ runner.temp }}/trx
+      - name: Upload test results
+        if: always() && runner.os == 'Windows'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dotnet-tests-${{ matrix.os }}
+          path: ${{ runner.temp }}/trx
+
+  action:
+    name: Action self-test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Create the demo model and images
+        shell: bash
+        run: |
+          python -m pip install --disable-pip-version-check .
+          python scripts/make_demo.py "$RUNNER_TEMP/demo"
+      - name: Gate passes on FP16 (no flips expected)
+        id: pass
+        uses: ./action
+        with:
+          model: ${{ runner.temp }}/demo/classifier.onnx
+          data: ${{ runner.temp }}/demo/images
+          task: classification
+          max-flip-rate: "2"
+          precisions: fp32,fp16
+          package: .
+          artifact-name: picasso-report-pass-${{ matrix.os }}
+      - name: Gate fails on the planted INT8 layer
+        id: fail
+        continue-on-error: true
+        uses: ./action
+        with:
+          model: ${{ runner.temp }}/demo/classifier.onnx
+          data: ${{ runner.temp }}/demo/images
+          task: classification
+          max-flip-rate: "2"
+          precisions: fp32,int8
+          package: .
+          artifact-name: picasso-report-fail-${{ matrix.os }}
+      - name: Check outcomes
+        shell: bash
+        env:
+          PASS_CODE: ${{ steps.pass.outputs.exit-code }}
+          FAIL_OUTCOME: ${{ steps.fail.outcome }}
+          FAIL_CODE: ${{ steps.fail.outputs.exit-code }}
+          FAIL_DIR: ${{ steps.fail.outputs.report-dir }}
+        run: |
+          test "$PASS_CODE" = "0"
+          test "$FAIL_OUTCOME" = "failure"
+          test "$FAIL_CODE" = "1"
+          test -f "$FAIL_DIR/report.html"
+          grep -q "Picasso gate failed" "$FAIL_DIR/summary.md"
+
+  codeql:
+    name: CodeQL (${{ matrix.language }})
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [python, csharp]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: none
+      - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          category: /language:${{ matrix.language }}

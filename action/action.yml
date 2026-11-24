@@ -1,0 +1,99 @@
+name: Picasso gate
+description: Fail the job when an ONNX model decides differently across engines and precisions.
+author: Picasso contributors
+branding:
+  icon: layers
+  color: blue
+
+inputs:
+  model:
+    description: Path to the ONNX model.
+    required: true
+  data:
+    description: Data folder or file (images, WAV, .npy/.npz, CSV/Parquet).
+    required: true
+  task:
+    description: classification, binary, regression, detection, embedding or generic.
+    required: true
+  max-flip-rate:
+    description: Maximum flip rate against the reference, in percent.
+    required: true
+  engines:
+    description: Comma-separated engines. Hosted runners only have the CPU engine.
+    default: cpu
+  precisions:
+    description: Comma-separated precision variants.
+    default: fp32,fp16,int8
+  extra-args:
+    description: Extra arguments passed to `picasso gate` (for example preprocessing options).
+    default: ""
+  python-version:
+    description: Python version to set up.
+    default: "3.12"
+  package:
+    description: pip requirement used to install Picasso (a version pin, a path or a git URL).
+    default: picasso-ai
+  artifact-name:
+    description: Name of the uploaded report artifact.
+    default: picasso-report
+
+outputs:
+  exit-code:
+    description: 0 pass, 1 flip-rate violation, 2 error.
+    value: ${{ steps.gate.outputs.exit-code }}
+  report-dir:
+    description: Folder containing report.html, report.json, gate.json and summary.md.
+    value: ${{ steps.gate.outputs.report-dir }}
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      with:
+        python-version: ${{ inputs.python-version }}
+
+    - name: Install Picasso
+      shell: bash
+      env:
+        PICASSO_PACKAGE: ${{ inputs.package }}
+      run: python -m pip install --disable-pip-version-check "$PICASSO_PACKAGE"
+
+    - name: Run picasso gate
+      id: gate
+      shell: bash
+      env:
+        PICASSO_MODEL: ${{ inputs.model }}
+        PICASSO_DATA: ${{ inputs.data }}
+        PICASSO_TASK: ${{ inputs.task }}
+        PICASSO_MAX: ${{ inputs.max-flip-rate }}
+        PICASSO_ENGINES: ${{ inputs.engines }}
+        PICASSO_PRECISIONS: ${{ inputs.precisions }}
+        PICASSO_EXTRA: ${{ inputs.extra-args }}
+        PYTHONIOENCODING: utf-8
+      run: |
+        runs="${RUNNER_TEMP}/picasso-runs"
+        out="${RUNNER_TEMP}/picasso-report"
+        mkdir -p "$out"
+        set +e
+        # Word splitting of PICASSO_EXTRA is intended: it carries several CLI options.
+        # shellcheck disable=SC2086
+        picasso gate "$PICASSO_MODEL" --data "$PICASSO_DATA" --task "$PICASSO_TASK" \
+          --max-flip-rate "$PICASSO_MAX" --engines "$PICASSO_ENGINES" \
+          --precisions "$PICASSO_PRECISIONS" --runs-dir "$runs" --name gate \
+          --summary "$out/summary.md" $PICASSO_EXTRA
+        code=$?
+        set -e
+        for f in report.html report.json gate.json audit.json run.json; do
+          if [ -f "$runs/gate/$f" ]; then cp "$runs/gate/$f" "$out/"; fi
+        done
+        echo "exit-code=$code" >> "$GITHUB_OUTPUT"
+        echo "report-dir=$out" >> "$GITHUB_OUTPUT"
+        exit $code
+
+    - name: Upload report
+      if: always()
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: ${{ inputs.artifact-name }}
+        path: ${{ runner.temp }}/picasso-report
+        if-no-files-found: warn
