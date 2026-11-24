@@ -175,10 +175,6 @@ Every engine can run the FP32, FP16 (converted) and INT8 QDQ (statically quantiz
 - More task adapters: segmentation (mask IoU) and ranking.
 - Pre-built Windows ML worker downloads in `picasso engines --install winml`.
 
-## Contributing
-
-See [CONTRIBUTING.md](CONTRIBUTING.md). The test suite builds tiny synthetic models with `onnx.helper` and runs offline on any OS.
-
 ## Security
 
 See [SECURITY.md](SECURITY.md) to report a vulnerability.
